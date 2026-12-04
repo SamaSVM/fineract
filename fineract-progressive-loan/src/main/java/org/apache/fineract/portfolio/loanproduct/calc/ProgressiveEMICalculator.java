@@ -2343,11 +2343,16 @@ public final class ProgressiveEMICalculator implements EMICalculator {
      */
     @Override
     public Money getSumOfDueInterestsOnDate(ProgressiveLoanInterestScheduleModel scheduleModel, LocalDate subjectDate) {
-        return scheduleModel.repaymentPeriods().stream() //
-                .map(repaymentPeriod -> getDueAmounts(scheduleModel, repaymentPeriod.getFromDate(), repaymentPeriod.getDueDate(),
+        final ProgressiveLoanInterestScheduleModel scheduleModelCopy = scheduleModel.deepCopy(scheduleModel.mc());
+        scheduleModelCopy.repaymentPeriods().stream() //
+                .filter(RepaymentPeriod::isReAged) //
+                .filter(rp -> rp.getFixedInterest().isGreaterThanZero()) //
+                .forEach(rp -> rp.setFixedInterest(rp.calculateFixedInterestTillDate(subjectDate)));
+        return scheduleModelCopy.repaymentPeriods().stream() //
+                .map(repaymentPeriod -> getDueAmounts(scheduleModelCopy, repaymentPeriod.getFromDate(), repaymentPeriod.getDueDate(),
                         subjectDate) //
                         .getDueInterest()) //
-                .reduce(scheduleModel.zero(), Money::add); //
+                .reduce(scheduleModelCopy.zero(), Money::add); //
     }
 
     @Override
