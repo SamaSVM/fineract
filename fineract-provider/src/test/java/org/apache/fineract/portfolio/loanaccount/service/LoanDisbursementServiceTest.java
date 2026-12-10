@@ -52,6 +52,7 @@ import org.apache.fineract.organisation.monetary.domain.MonetaryCurrency;
 import org.apache.fineract.organisation.monetary.domain.MoneyHelper;
 import org.apache.fineract.portfolio.charge.domain.Charge;
 import org.apache.fineract.portfolio.charge.domain.ChargeCalculationType;
+import org.apache.fineract.portfolio.charge.domain.ChargeTimeType;
 import org.apache.fineract.portfolio.loanaccount.domain.Loan;
 import org.apache.fineract.portfolio.loanaccount.domain.LoanCharge;
 import org.apache.fineract.portfolio.loanaccount.domain.LoanDisbursementDetails;
@@ -368,6 +369,32 @@ public class LoanDisbursementServiceTest {
         // the deferral is created on the due date, and the upfront accrual of a cumulative loan is not skipped
         verify(loanDeferredChargeWritePlatformService).createForEffectiveCharge(loan, specifiedDueDateFee, JAN_2);
         verify(loanChargeService).handleChargeAppliedTransaction(loan, specifiedDueDateFee, JAN_1);
+    }
+
+    @Test
+    public void testTrancheDisbursementChargeIsStillDeferred_evenWhenTheChargeDefinitionHasSinceChanged() {
+        final LoanCharge trancheFee = mock(LoanCharge.class);
+        // the Charge definition has since been edited to a different charge time; the LoanCharge itself keeps the
+        // tranche-disbursement time it was created with
+        final Charge editedDefinition = mockDefinition(99L);
+        when(editedDefinition.getChargeTimeType()).thenReturn(ChargeTimeType.SPECIFIED_DUE_DATE.getValue());
+        when(trancheFee.getCharge()).thenReturn(editedDefinition);
+        when(trancheFee.isTrancheDisbursementCharge()).thenReturn(true);
+
+        final Loan loan = mockLoan(trancheFee);
+        when(loan.getActualDisbursementDate(trancheFee)).thenReturn(JAN_1);
+        when(loan.getActualDisbursementDate()).thenReturn(JAN_1);
+        when(loan.isUpfrontAccrualAccountingEnabledOnLoanProduct()).thenReturn(true);
+
+        ThreadLocalContextUtil.setBusinessDates(new HashMap<>(Map.of(BusinessDateType.BUSINESS_DATE, JAN_1)));
+        try {
+            underTest.handleDisbursementTransaction(loan, JAN_1, null, false);
+        } finally {
+            ThreadLocalContextUtil.reset();
+        }
+
+        verify(loanDeferredChargeWritePlatformService).createForEffectiveCharge(loan, trancheFee, JAN_1);
+        verify(loanChargeService, never()).handleChargeAppliedTransaction(any(), any(), any());
     }
 
     private void disburse(final Loan loan, final LoanDisbursementDetails tranche, final LocalDate date) {
